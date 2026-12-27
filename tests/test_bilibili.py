@@ -54,7 +54,7 @@ class TestBili(unittest.TestCase):
 
     def test_feed(self):
         first = {"items": [post(1, 10, True), post(2, 90)]}
-        page = {"items": [post(1, 10, True), post(5)], "has_more": True, "offset": "5"}
+        page = {"items": [post(1, 10, True), post(5, "101")], "has_more": True, "offset": "5"}
         self.read.side_effect = [first, page, {"items": [post(4), post(3, 80), post(2, 90)]}, page]
         for n in [100, 105, 110]:
             b.run("dynamic", self.path, n)
@@ -74,3 +74,15 @@ class TestBili(unittest.TestCase):
         self.assertEqual(self.read.call_count, 2)
         b.run("dynamic", self.path, 710)
         self.deliver.assert_called_once()
+
+
+class BrowserSnapshot(unittest.TestCase):
+    def test_fresh_and_stale(self):
+        with tempfile.TemporaryDirectory() as folder:
+            snap = Path(folder) / "posts.json"
+            snap.write_text(json.dumps({"items": [post(1)], "fetched": 100, "has_more": False}))
+            with patch.dict("os.environ", {"HANSER_FEED_FILE": str(snap)}):
+                with patch("time.time", return_value=102):
+                    self.assertEqual(b.dynamic({}, 102)[0]["seen"], ["1"])
+                with patch("time.time", return_value=300), self.assertRaises(RuntimeError):
+                    b.dynamic({}, 300)

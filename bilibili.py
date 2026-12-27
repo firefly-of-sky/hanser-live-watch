@@ -20,6 +20,11 @@ FEED = "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?"
 
 
 def read(url, referer):
+    if referer == SPACE and os.environ.get("HANSER_FEED_FILE"):
+        snapshot = json.loads(Path(os.environ["HANSER_FEED_FILE"]).read_text())
+        if not 0 <= time.time() - snapshot["fetched"] <= 150:
+            raise RuntimeError("No fresh browser feed")
+        return snapshot
     args = ["curl", "-q", "-s", "--max-time", "20", "--max-filesize", "8000000",
             "-e", referer, "-w", "\n%{http_code}", url]
     if referer == SPACE and os.environ.get("BILI_COOKIE_FILE"):
@@ -77,6 +82,7 @@ def dynamic(old, now):
             key = item["id_str"]
             modules = item["modules"]
             author = modules["module_author"]
+            author["pub_ts"] = int(author["pub_ts"])
             if author["mid"] != MID or not key.isdecimal() or author["pub_ts"] <= 0:
                 raise ValueError("invalid item")
             if not modules.get("module_tag") and (key in known or author["pub_ts"] < since):

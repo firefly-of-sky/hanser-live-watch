@@ -1,0 +1,18 @@
+[Unit]
+Description=Read hanser public posts from a signed-in Edge profile
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=hanser-watch
+WorkingDirectory=/home/ubuntu/hanser-login
+Environment=EDGE_DRIVER=/home/ubuntu/auto-rewarder/driver/msedgedriver
+Environment=FEED_FILE=/run/hanser-feed/posts.json
+RuntimeDirectory=hanser-feed
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+UMask=0027
+PrivateTmp=true
+ExecStart=/usr/bin/xvfb-run -a /home/ubuntu/auto-rewarder/venv/bin/python /opt/hanser-watch/browser_feed.py
+TimeoutStartSec=130s
