@@ -1,6 +1,33 @@
-# hanserLIVE 动态邮件提醒
+# hanserLIVE 动态与 B 站开播邮件提醒
 
 [![离线测试](https://github.com/firefly-of-sky/hanser-live-watch/actions/workflows/test.yml/badge.svg)](https://github.com/firefly-of-sky/hanser-live-watch/actions/workflows/test.yml)
+
+原 GitHub Actions 工作流只监控毛怪俱乐部。Linux VPS 还可以订阅 [hanser 的 B 站直播间](https://live.bilibili.com/255) 和 [空间动态](https://space.bilibili.com/11073/dynamic)，单独启用各项定时器。
+
+## 在 VPS 上运行（systemd）
+
+需要 Python 3.10+、时区数据、curl 和 systemd。以下命令从仓库根目录执行。
+
+```sh
+sudo sh deploy/install.sh
+sudo nano /etc/hanser-watch.env
+```
+
+配置文件每行写一个 `KEY=value`，填写 `SMTP_USERNAME`、`SMTP_PASSWORD`（邮箱授权码）、`MAIL_TO`。默认使用 QQ 邮箱的 465 端口。安装脚本保留现有配置和状态。服务每次运行都会重新加载配置。
+
+```sh
+sudo systemctl enable --now hanser-watch@live.timer hanser-watch@dynamic.timer
+systemctl list-timers 'hanser-watch*'
+sudo journalctl -u hanser-watch@live -u hanser-watch@dynamic -n 30
+```
+
+- 直播每分钟查询一次，校验 UID 11073 和房间 48743（短号 255）。仅开播提醒，轮播、下播和改标题不通知。两次检查之间开始又结束的直播可能漏报。
+- 空间每 10 分钟查询一次，按动态 ID 去重，包含视频投稿，跳过直播卡片。匿名请求可能遇到 HTTP 412、-352 或登录限制。可选的 `BILI_COOKIE_FILE` 指向服务用户可读的 Netscape 格式 B 站 Cookie 文件，放在仓库外并限制访问。登录也不能保证接口可用。
+- 两个来源分别在首次成功读取时建立基线，历史内容不发信。读取失败会退避重试，直播最长间隔 5 分钟，动态最长 1 小时。检查日志中的 `live OK` 和 `dynamic OK` 确认实际读到数据。
+- 状态和待发邮件保存在 `/var/lib/hanser-watch/bili-*.json`，发送失败保留队列，下轮重试。SMTP 接受后若写盘失败，可能重复通知。
+- 毛怪俱乐部可继续使用下方 GitHub Actions。迁移时先停用原工作流，再将最新的 `state.json` 用 `sudo install -o hanser-watch -g hanser-watch -m 600 state.json /var/lib/hanser-watch/state.json` 复制一次，最后执行 `sudo systemctl enable --now hanser-watch@club.timer`，每 30 分钟检查。避免同时启用两处监控同一来源。全新部署无需复制状态。
+
+## 使用 GitHub Actions 订阅毛怪俱乐部
 
 关注 [2550505.com 上 hanserLIVE（UID=1）的动态](https://2550505.com/space/1)，有新动态时自动发邮件。默认每半小时检查一次，无新动态时不发邮件。
 

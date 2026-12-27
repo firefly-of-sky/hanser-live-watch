@@ -1,0 +1,19 @@
+[Unit]
+Description=hanserLIVE subscription (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=hanser-watch
+StateDirectory=hanser-watch
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/hanser-watch
+EnvironmentFile=/etc/hanser-watch.env
+ExecStart=/usr/bin/python3 /opt/hanser-watch/bilibili.py %i
+TimeoutStartSec=5min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true

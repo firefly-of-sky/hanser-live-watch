@@ -130,18 +130,12 @@ def config():
     values = {name: os.environ.get(name, "").strip() for name in ("SMTP_USERNAME", "SMTP_PASSWORD", "MAIL_TO")}
     missing = [key for key, value in values.items() if not value]
     if missing:
-        raise RuntimeError("Missing GitHub Secrets: " + ", ".join(missing))
+        raise RuntimeError("Missing mail settings: " + ", ".join(missing))
     return values
 
 
 def send_email(posts=None, test=False):
-    settings = config()
-    sender = settings["SMTP_USERNAME"]
-    recipient = settings["MAIL_TO"]
-    message = EmailMessage()
-    message["From"], message["To"] = sender, recipient
-    message["Date"] = format_datetime(datetime.now(timezone.utc))
-    message["Subject"] = "hanserLIVE 监控测试邮件" if test else f"hanserLIVE 有 {len(posts)} 条新动态"
+    subject = "hanserLIVE 监控测试邮件" if test else f"hanserLIVE 有 {len(posts)} 条新动态"
     lines = ["这是一封 hanserLIVE 动态监控测试邮件。收到它说明发信链路可用。", BASE + "/space/1"] if test else []
     for post in posts or []:
         text, pictures = post_body(post)
@@ -152,6 +146,17 @@ def send_email(posts=None, test=False):
         if pictures:
             lines += ["正文图片：", *pictures]
         lines.append("")
+    deliver(subject, lines)
+
+
+def deliver(subject, lines):
+    settings = config()
+    sender = settings["SMTP_USERNAME"]
+    recipient = settings["MAIL_TO"]
+    message = EmailMessage()
+    message["From"], message["To"] = sender, recipient
+    message["Date"] = format_datetime(datetime.now(timezone.utc))
+    message["Subject"] = subject
     message.set_content("\n".join(lines))
     port = int(os.environ.get("SMTP_PORT", "465"))
     host = os.environ.get("SMTP_HOST", "smtp.qq.com")
