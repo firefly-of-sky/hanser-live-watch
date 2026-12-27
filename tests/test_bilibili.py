@@ -86,3 +86,35 @@ class BrowserSnapshot(unittest.TestCase):
                     self.assertEqual(b.dynamic({}, 102)[0]["seen"], ["1"])
                 with patch("time.time", return_value=300), self.assertRaises(RuntimeError):
                     b.dynamic({}, 300)
+
+    def test_expiration_retry_recovery_and_rearm(self):
+        with tempfile.TemporaryDirectory() as folder:
+            snap = Path(folder) / "posts.json"
+            path = Path(folder) / "state.json"
+
+            def check(status):
+                data = {"fetched": 100, "logged_in": status}
+                if status is True:
+                    data.update(items=[post(1)], has_more=False)
+                snap.write_text(json.dumps(data))
+                b.run("dynamic", path, 100)
+
+            with patch.dict("os.environ", {"HANSER_FEED_FILE": str(snap)}), \
+                    patch("time.time", return_value=100), patch.object(b, "deliver") as send:
+                check(True)
+                baseline = json.loads(path.read_text())["state"]
+                with self.assertRaises(RuntimeError):
+                    check(None)
+                send.assert_not_called()
+                send.side_effect = OSError()
+                with self.assertRaises(OSError):
+                    check(False)
+                send.side_effect = None
+                check(False)
+                check(False)
+                self.assertEqual(send.call_count, 2)
+                self.assertIn("重新扫码", send.call_args.args[0])
+                self.assertEqual(json.loads(path.read_text())["state"], baseline)
+                check(True)
+                check(False)
+                self.assertEqual(send.call_count, 3)

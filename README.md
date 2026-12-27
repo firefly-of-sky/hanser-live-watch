@@ -209,3 +209,5 @@ Windows 等缺少 IANA 时区数据库的环境需要先提供该数据库，例
 匿名动态接口无法使用时，可以让独立的 Edge 浏览器打开 hanser 的空间。参考部署使用 Ubuntu、xvfb-run、Selenium 和匹配的 EdgeDriver。先按实际环境修改 `deploy/hanser-browser.service` 中的用户和路径，用该用户在工作目录的 `profile` 浏览器配置中登录 B 站，关闭浏览器后运行 `sudo sh deploy/enable-browser.sh`。登录目录应只允许该用户访问，切勿提交到仓库。
 
 每次动态检查前，浏览器服务读取空间首页，将通知所需的公开字段写到 `/run/hanser-feed/posts.json`。监控拒绝使用超过 150 秒的快照。此模式只读取首页，长时间停机后可能漏掉被挤到下一页的动态。登录过期后需重新登录。用 `sudo journalctl -u hanser-browser -u hanser-watch@dynamic -n 30` 查看结果。
+
+浏览器模式每轮检查登录状态。会话 Cookie 缺失或 B 站确认未登录时，向原收件邮箱发送一次重新扫码提醒。发信失败则下轮重试。确认恢复登录后，下次失效可以再次提醒。空列表、网络错误、HTTP 412 和过期快照本身不会触发登录提醒。若浏览器无法启动或网站无法访问，可能暂时无法判断登录状态。提醒邮件不含二维码和登录凭据。

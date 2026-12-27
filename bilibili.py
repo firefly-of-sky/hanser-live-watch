@@ -19,12 +19,40 @@ SPACE = f"https://space.bilibili.com/{MID}/dynamic"
 FEED = "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?"
 
 
+def browser_snapshot():
+    snapshot = json.loads(Path(os.environ["HANSER_FEED_FILE"]).read_text())
+    if not 0 <= time.time() - snapshot["fetched"] <= 150:
+        raise RuntimeError("No fresh browser feed")
+    return snapshot
+
+
+def check_login(record, path):
+    try:
+        status = browser_snapshot().get("logged_in")
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        return False  # Let the normal feed error handler apply backoff.
+    if status is False:
+        if not record.get("login_alert_sent"):
+            deliver("hanserLIVE：B 站登录已失效，请重新扫码", [
+                "B 站动态和视频投稿提醒已暂停。开播提醒和毛怪俱乐部订阅不受影响。",
+                "请在 Codex 中要求重新启动 hanserLIVE 的 B 站扫码登录，"
+                "再使用 B 站 App 扫码确认。无需发送密码或 Cookie。",
+                "登录恢复后，监控将沿用原有的动态去重记录。",
+            ])
+            record["login_alert_sent"] = True
+            save_state(path, record)
+        print("Waiting for Bilibili login")
+        return True
+    if status is True and record.pop("login_alert_sent", False):
+        record["retry"] = 0
+        record.pop("delay", None)
+        save_state(path, record)
+    return False
+
+
 def read(url, referer):
     if referer == SPACE and os.environ.get("HANSER_FEED_FILE"):
-        snapshot = json.loads(Path(os.environ["HANSER_FEED_FILE"]).read_text())
-        if not 0 <= time.time() - snapshot["fetched"] <= 150:
-            raise RuntimeError("No fresh browser feed")
-        return snapshot
+        return browser_snapshot()
     args = ["curl", "-q", "-s", "--max-time", "20", "--max-filesize", "8000000",
             "-e", referer, "-w", "\n%{http_code}", url]
     if referer == SPACE and os.environ.get("BILI_COOKIE_FILE"):
@@ -110,7 +138,9 @@ def run(source, path, now):
     if record["source"] != source:
         raise ValueError("wrong state file")
     failed = False
-    if now >= record.get("retry", 0):
+    expired = (source == "dynamic" and os.environ.get("HANSER_FEED_FILE")
+               and check_login(record, path))
+    if not expired and now >= record.get("retry", 0):
         try:
             state, messages = {"live": live, "dynamic": dynamic}[source](record.get("state", {}), now)
         except Exception as exc:

@@ -12,9 +12,32 @@ from bilibili import SPACE, MID
 from monitor import save_state
 
 
+def login_status(driver):
+    if urlsplit(driver.current_url).hostname not in ("space.bilibili.com", "passport.bilibili.com"):
+        return None
+    if not driver.get_cookie("SESSDATA"):
+        return False
+    driver.set_script_timeout(12)
+    return driver.execute_async_script("""
+        const done = arguments[0];
+        fetch("https://api.bilibili.com/x/web-interface/nav",
+              {credentials: "include", cache: "no-store", signal: AbortSignal.timeout(9000)})
+          .then(r => r.ok ? r.json() : null)
+          .then(j => {
+              if (j?.code === -101) return done(false);
+              if (j?.code === 0 && typeof j.data?.isLogin === "boolean")
+                  return done(j.data.isLogin);
+              done(null);
+          }).catch(() => done(null));
+    """)
+
+
 def collect(driver):
     driver.set_page_load_timeout(60)
     driver.get(SPACE)
+    logged_in = login_status(driver)
+    if logged_in is False:
+        return {"logged_in": False}
     deadline = time.monotonic() + 35
     while time.monotonic() < deadline:
         for entry in driver.get_log("performance"):
@@ -30,12 +53,16 @@ def collect(driver):
                 raise RuntimeError(f"Feed HTTP {response['status']}")
             body = driver.execute_cdp_cmd("Network.getResponseBody", {"requestId": event["params"]["requestId"]})
             result = json.loads(body["body"])
+            if result["code"] == -101:
+                return {"logged_in": False}
             if result["code"] != 0:
                 raise RuntimeError(f"Feed code {int(result['code'])}")
             items = result["data"]["items"]
-            if not items or not driver.get_cookie("SESSDATA"):
-                raise RuntimeError("Empty feed or login expired")
-            return [select_fields(i) for i in items]
+            if not driver.get_cookie("SESSDATA"):
+                return {"logged_in": False}
+            if not items:
+                raise RuntimeError("Empty feed")
+            return {"logged_in": logged_in, "items": [select_fields(i) for i in items], "has_more": False}
         time.sleep(1)
     raise RuntimeError("No space feed response")
 
@@ -60,7 +87,10 @@ if __name__ == "__main__":
     options.add_argument("--disable-dev-shm-usage")
     options.set_capability("ms:loggingPrefs", {"performance": "ALL"})
     with webdriver.Edge(options=options, service=Service(os.environ["EDGE_DRIVER"])) as browser:
-        posts = collect(browser)
-    target = Path(os.environ["FEED_FILE"])
-    save_state(target, {"items": posts, "fetched": int(time.time()), "has_more": False})
-    print("Read", len(posts), "items from hanser space")
+        snapshot = collect(browser)
+    snapshot["fetched"] = int(time.time())
+    save_state(Path(os.environ["FEED_FILE"]), snapshot)
+    if snapshot["logged_in"] is False:
+        print("Bilibili login expired")
+    else:
+        print("Read", len(snapshot["items"]), "items from hanser space")
